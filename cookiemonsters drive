@@ -1,0 +1,468 @@
+Here's the updated all-in-one HTML5 `index.html` with your purple stud background and Cookie Monster Player 1 baked right in — ready to copy and paste! 🍪🚗
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Panda Road Trip</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #2b2166;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-canvas {
+            display: block;
+            width: min(100vw, 56.25vh);
+            height: min(177.78vw, 100vh);
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="game-canvas" width="720" height="1280"></canvas>
+    <script>
+    (() => {
+        const GAME_WIDTH = 720;
+        const GAME_HEIGHT = 1280;
+        const CLEARING_BOUNDS = { minX: 56, maxX: GAME_WIDTH - 56, minY: 250, maxY: 980 };
+        const ROAD_BOUNDS = { minY: 780, maxY: 1040 };
+        const HOP_OUT_BUTTON = { x: 96, y: 1140, radius: 52 };
+        const CAR_ENTER_RADIUS = 82;
+        const MAX_DT = 0.11;
+
+        const ASSET_URLS = {
+            bg: 'https://d2oir5eh8rty2e.cloudfront.net/assets/images/4167c89a5ecf41e8aaa6d1dffa9ca0c3.webp',
+            player1: 'https://d2oir5eh8rty2e.cloudfront.net/assets/images/19e74d0cbdcb440e9e2cf0ba29e6edb8.webp',
+        };
+
+        const DEFAULT_CONFIG = {
+            pandaSpeed: 280,
+            carSpeed: 420,
+            layout: {
+                campsite: { x: 180, y: 420 },
+                car: { x: 520, y: 880 },
+                pandaStart: { x: 180, y: 560 },
+            },
+        };
+
+        function loadImage(url) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.src = url;
+            return img;
+        }
+
+        function clamp(val, min, max) {
+            return Math.max(min, Math.min(max, val));
+        }
+
+        function distance(ax, ay, bx, by) {
+            return Math.hypot(bx - ax, by - ay);
+        }
+
+        function createInitialState(config = {}) {
+            const layout = config.layout || DEFAULT_CONFIG.layout;
+            const campsite = layout.campsite || { x: 180, y: 420 };
+            const car = layout.car || { x: 520, y: 880 };
+            const pandaStart = layout.pandaStart || { x: 180, y: 560 };
+
+            return {
+                phase: 'walking',
+                panda: { x: pandaStart.x, y: pandaStart.y, vx: 0, vy: 0, facing: 1, walkPhase: 0 },
+                car: { x: car.x, y: car.y, parkedX: car.x, parkedY: car.y, vx: 0, vy: 0, angle: 0 },
+                campsite: { x: campsite.x, y: campsite.y },
+                carEnterCooldown: 0,
+            };
+        }
+
+        function stepSimulation(state, input, config, rawDt) {
+            const dt = Math.min(Math.max(rawDt || 0, 0), MAX_DT);
+            const events = [];
+
+            if (state.carEnterCooldown > 0) {
+                state.carEnterCooldown = Math.max(0, state.carEnterCooldown - dt);
+            }
+
+            const pandaSpeed = Number(config?.pandaSpeed) || 280;
+            const carSpeed = Number(config?.carSpeed) || 420;
+
+            if (state.phase === 'walking') {
+                let dirX = input?.moveX || 0;
+                let dirY = input?.moveY || 0;
+
+                if (dirX === 0 && dirY === 0 && input?.targetActive) {
+                    const dx = input.targetX - state.panda.x;
+                    const dy = input.targetY - state.panda.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 8) {
+                        dirX = dx / dist;
+                        dirY = dy / dist;
+                    }
+                } else if (dirX !== 0 || dirY !== 0) {
+                    const mag = Math.hypot(dirX, dirY);
+                    dirX /= mag;
+                    dirY /= mag;
+                }
+
+                state.panda.vx = dirX * pandaSpeed;
+                state.panda.vy = dirY * pandaSpeed;
+                state.panda.x = clamp(state.panda.x + state.panda.vx * dt, CLEARING_BOUNDS.minX, CLEARING_BOUNDS.maxX);
+                state.panda.y = clamp(state.panda.y + state.panda.vy * dt, CLEARING_BOUNDS.minY, CLEARING_BOUNDS.maxY);
+
+                if (Math.abs(dirX) > 0.05) state.panda.facing = dirX >= 0 ? 1 : -1;
+                state.panda.walkPhase = Math.hypot(state.panda.vx, state.panda.vy) > 5 ? state.panda.walkPhase + dt * 10 : 0;
+
+                if (distance(state.panda.x, state.panda.y, state.car.x, state.car.y) <= CAR_ENTER_RADIUS && state.carEnterCooldown <= 0) {
+                    state.phase = 'driving';
+                    state.panda.vx = 0;
+                    state.panda.vy = 0;
+                    state.panda.walkPhase = 0;
+                    events.push('enter_car');
+                }
+            } else if (state.phase === 'driving') {
+                if (input?.hopOutRequested) {
+                    state.phase = 'walking';
+                    state.car.vx = 0;
+                    state.car.vy = 0;
+                    state.panda.x = clamp(state.car.x, CLEARING_BOUNDS.minX, CLEARING_BOUNDS.maxX);
+                    state.panda.y = clamp(state.car.y - 95, CLEARING_BOUNDS.minY, CLEARING_BOUNDS.maxY);
+                    state.carEnterCooldown = 0.8;
+                    events.push('exit_car');
+                    return { events };
+                }
+
+                let dirX = input?.moveX || 0;
+                let dirY = input?.moveY || 0;
+
+                if (dirX === 0 && dirY === 0 && input?.targetActive) {
+                    const dx = input.targetX - state.car.x;
+                    const dy = input.targetY - state.car.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 14) {
+                        dirX = dx / dist;
+                        dirY = dy / dist;
+                    }
+                } else if (dirX !== 0 || dirY !== 0) {
+                    const mag = Math.hypot(dirX, dirY);
+                    dirX /= mag;
+                    dirY /= mag;
+                }
+
+                const targetVx = dirX * carSpeed;
+                const targetVy = dirY * (carSpeed * 0.55);
+                const accel = 1 - Math.exp(-8 * dt);
+
+                state.car.vx += (targetVx - state.car.vx) * accel;
+                state.car.vy += (targetVy - state.car.vy) * accel;
+                state.car.x += state.car.vx * dt;
+                state.car.y = clamp(state.car.y + state.car.vy * dt, ROAD_BOUNDS.minY, ROAD_BOUNDS.maxY);
+
+                const speed = Math.hypot(state.car.vx, state.car.vy);
+                if (speed > 20) {
+                    const targetAngle = Math.atan2(state.car.vy, state.car.vx);
+                    let diff = targetAngle - state.car.angle;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    state.car.angle += diff * Math.min(1, dt * 10);
+                }
+
+                if (state.car.x > GAME_WIDTH + 130) {
+                    state.car.x = -110;
+                    events.push('drove_off');
+                } else if (state.car.x < -130) {
+                    state.car.x = GAME_WIDTH + 110;
+                    events.push('drove_off');
+                }
+            }
+
+            return { events };
+        }
+
+        function drawCampsite(ctx, x, y) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.fillStyle = 'rgba(0,0,0,0.14)';
+            ctx.beginPath();
+            ctx.ellipse(0, 42, 72, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FF7B54';
+            ctx.beginPath();
+            ctx.moveTo(0, -64);
+            ctx.lineTo(-70, 40);
+            ctx.lineTo(70, 40);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#3D2C2E';
+            ctx.beginPath();
+            ctx.moveTo(0, -14);
+            ctx.lineTo(-24, 40);
+            ctx.lineTo(24, 40);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawCar(ctx, x, y, angle, hasDriver, playerImg) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.beginPath();
+            ctx.ellipse(0, 32, 78, 22, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#4D96FF';
+            ctx.beginPath();
+            ctx.roundRect(-72, -26, 144, 52, 16);
+            ctx.fill();
+
+            ctx.fillStyle = '#A8D1FF';
+            ctx.beginPath();
+            ctx.roundRect(-36, -46, 76, 36, 12);
+            ctx.fill();
+
+            if (hasDriver) {
+                if (playerImg && playerImg.complete && playerImg.naturalWidth > 0) {
+                    ctx.drawImage(playerImg, -18, -50, 42, 42);
+                } else {
+                    ctx.fillStyle = '#2B4EFF';
+                    ctx.beginPath();
+                    ctx.arc(4, -26, 14, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            ctx.fillStyle = '#222222';
+            ctx.beginPath();
+            ctx.arc(-42, 26, 16, 0, Math.PI * 2);
+            ctx.arc(42, 26, 16, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#CCCCCC';
+            ctx.beginPath();
+            ctx.arc(-42, 26, 7, 0, Math.PI * 2);
+            ctx.arc(42, 26, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FFE66D';
+            ctx.fillRect(64, -12, 8, 14);
+            ctx.restore();
+        }
+
+        function drawPlayer1(ctx, x, y, facing, walkPhase, playerImg) {
+            const bob = Math.abs(Math.sin(walkPhase)) * 6;
+            const tilt = Math.sin(walkPhase) * 0.08;
+
+            ctx.save();
+            ctx.translate(x, y - bob);
+            ctx.scale(facing, 1);
+            ctx.rotate(tilt);
+
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.beginPath();
+            ctx.ellipse(0, 38 + bob, 34, 11, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (playerImg && playerImg.complete && playerImg.naturalWidth > 0) {
+                const size = 92;
+                ctx.drawImage(playerImg, -size / 2, -size / 2 - 4, size, size);
+                ctx.restore();
+                return;
+            }
+
+            ctx.fillStyle = '#2B4EFF';
+            ctx.beginPath();
+            ctx.arc(0, -4, 30, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawHopOutButton(ctx) {
+            const { x, y, radius } = HOP_OUT_BUTTON;
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#333333';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.fillStyle = '#222222';
+            ctx.beginPath();
+            ctx.arc(x, y - 14, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.roundRect(x - 10, y - 2, 20, 24, 6);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function renderGame(ctx, state, input, assets) {
+            ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            if (assets.bg && assets.bg.complete && assets.bg.naturalWidth > 0) {
+                ctx.drawImage(assets.bg, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+            } else {
+                ctx.fillStyle = '#7366FF';
+                ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            }
+
+            const roadTop = ROAD_BOUNDS.minY - 30;
+            const roadHeight = ROAD_BOUNDS.maxY - ROAD_BOUNDS.minY + 90;
+            ctx.fillStyle = 'rgba(30, 24, 64, 0.42)';
+            ctx.fillRect(0, roadTop, GAME_WIDTH, roadHeight);
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+            for (let rx = 20; rx < GAME_WIDTH; rx += 90) {
+                ctx.fillRect(rx, roadTop + roadHeight * 0.5 - 4, 48, 8);
+            }
+
+            drawCampsite(ctx, state.campsite.x, state.campsite.y);
+
+            if (input?.targetActive) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(input.targetX, input.targetY, 24, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            drawCar(ctx, state.car.x, state.car.y, state.car.angle, state.phase === 'driving', assets.player1);
+
+            if (state.phase === 'walking') {
+                drawPlayer1(ctx, state.panda.x, state.panda.y, state.panda.facing, state.panda.walkPhase, assets.player1);
+            } else {
+                drawHopOutButton(ctx);
+            }
+        }
+
+        let activeCleanup = null;
+
+        function run(mode = 'play') {
+            if (activeCleanup) activeCleanup();
+
+            const canvas = document.getElementById('game-canvas');
+            const ctx = canvas.getContext('2d');
+            const config = window.gameConfig || DEFAULT_CONFIG;
+            const assets = {
+                bg: loadImage(ASSET_URLS.bg),
+                player1: loadImage(ASSET_URLS.player1),
+            };
+            const state = createInitialState(config);
+            const keys = new Set();
+            const input = { moveX: 0, moveY: 0, targetActive: false, targetX: 0, targetY: 0, hopOutRequested: false };
+            let activePointerId = null;
+
+            function toCanvasCoords(clientX, clientY) {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: ((clientX - rect.left) / rect.width) * GAME_WIDTH,
+                    y: ((clientY - rect.top) / rect.height) * GAME_HEIGHT,
+                };
+            }
+
+            function onPointerDown(e) {
+                const pos = toCanvasCoords(e.clientX, e.clientY);
+                if (state.phase === 'driving' && distance(pos.x, pos.y, HOP_OUT_BUTTON.x, HOP_OUT_BUTTON.y) <= HOP_OUT_BUTTON.radius + 10) {
+                    input.hopOutRequested = true;
+                    return;
+                }
+                activePointerId = e.pointerId;
+                input.targetActive = true;
+                input.targetX = pos.x;
+                input.targetY = pos.y;
+                canvas.setPointerCapture?.(e.pointerId);
+            }
+
+            function onPointerMove(e) {
+                if (activePointerId !== e.pointerId) return;
+                const pos = toCanvasCoords(e.clientX, e.clientY);
+                input.targetX = pos.x;
+                input.targetY = pos.y;
+            }
+
+            function onPointerUp(e) {
+                if (activePointerId !== e.pointerId) return;
+                activePointerId = null;
+                input.targetActive = false;
+                canvas.releasePointerCapture?.(e.pointerId);
+            }
+
+            function onKeyDown(e) {
+                keys.add(e.code);
+                if (e.code === 'Space' && state.phase === 'driving') input.hopOutRequested = true;
+            }
+
+            function onKeyUp(e) {
+                keys.delete(e.code);
+            }
+
+            canvas.addEventListener('pointerdown', onPointerDown);
+            canvas.addEventListener('pointermove', onPointerMove);
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+            window.addEventListener('keydown', onKeyDown);
+            window.addEventListener('keyup', onKeyUp);
+
+            let lastTime = performance.now();
+            let rafId = 0;
+
+            function tick(now) {
+                const dt = (now - lastTime) / 1000;
+                lastTime = now;
+
+                input.moveX = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
+                input.moveY = (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0);
+
+                if (mode !== 'edit') {
+                    stepSimulation(state, input, window.gameConfig || config, dt);
+                    input.hopOutRequested = false;
+                }
+
+                renderGame(ctx, state, input, assets);
+                rafId = requestAnimationFrame(tick);
+            }
+
+            rafId = requestAnimationFrame(tick);
+
+            activeCleanup = () => {
+                cancelAnimationFrame(rafId);
+                canvas.removeEventListener('pointerdown', onPointerDown);
+                canvas.removeEventListener('pointermove', onPointerMove);
+                canvas.removeEventListener('pointerup', onPointerUp);
+                canvas.removeEventListener('pointercancel', onPointerUp);
+                window.removeEventListener('keydown', onKeyDown);
+                window.removeEventListener('keyup', onKeyUp);
+            };
+        }
+
+        window.run = run;
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => run('play'));
+        } else {
+            run('play');
+        }
+    })();
+    </script>
+</body>
+</html>
+```
+
+Whenever you're ready to add more features — like pickups, racers, or the sunset timer — just let me know! 🚀✨
